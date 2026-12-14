@@ -1,0 +1,193 @@
+import { Agent, type RequestInit, type Response, fetch as undiciFetch } from "undici";
+import { errorCode, SsrfError } from "./errors.js";
+import { createSafeLookup } from "./lookup.js";
+import { type CompiledPolicy, compilePolicy, redactUrl, type SsrfPolicy, validateUrl } from "./policy.js";
+
+export { addressList, isPublicAddress } from "./address.js";
+export type { SsrfErrorCode } from "./errors.js";
+export { SsrfError } from "./errors.js";
+export type { SsrfPolicy } from "./policy.js";
+export type { RequestInit, Response };
+
+export interface SafeFetchOptions extends SsrfPolicy {
+  /** Redirects to follow before giving up. Default 5. */
+  maxRedirects?: number;
+  /** Time allowed for each hop to return response headers, in milliseconds. Default 10 000. 0 disables it. */
+  timeoutMs?: number;
+}
+
+/** `fetch` options. `redirect` works as in the standard; the dispatcher is always the guarded one. */
+export type SafeRequestInit = Omit<RequestInit, "dispatcher">;
+
+export interface SafeFetch {
+  /**
+   * Fetch a URL, following redirects by hand so that every hop passes the URL
+   * policy and the DNS guard. Throws {@link SsrfError} when a hop is refused.
+   */
+  fetch(input: string | URL, init?: SafeRequestInit): Promise<Response>;
+  /** One request, never following redirects. The building block for redirect auditing. */
+  fetchHop(input: string | URL, init?: SafeRequestInit): Promise<Response>;
+  /** Parse and check a URL against this instance's policy without fetching it. */
+  validateUrl(input: string | URL, base?: URL): URL;
+  /** The undici Agent whose sockets go through the DNS guard. */
+  readonly agent: Agent;
+  /** Close the agent's connections. Call it when a short-lived process is done. */
+  close(): Promise<void>;
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+/** Headers that must not follow a redirect to another origin. */
+const CROSS_ORIGIN_SECRETS = ["authorization", "cookie", "proxy-authorization"];
+/** Headers that describe a body which a redirect turned into a GET no longer has. */
+const BODY_HEADERS = [
+  "content-length",
+  "content-type",
+  "content-encoding",
+  "content-language",
+  "content-location",
+];
+
+/** An undici Agent whose every connection is resolved and checked by the DNS guard. */
+export function createSafeAgent(policy: SsrfPolicy = {}): Agent {
+  return new Agent({ connect: { lookup: createSafeLookup(compilePolicy(policy)) } });
+}
+
+/** Build a fetch with its own policy and connection pool. */
+export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
+  const policy: CompiledPolicy = compilePolicy(options);
+  const maxRedirects = options.maxRedirects ?? 5;
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  if (!Number.isInteger(maxRedirects) || maxRedirects < 0) {
+    throw new RangeError("maxRedirects must be a non-negative integer");
+  }
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 0)
+    throw new RangeError("timeoutMs must be a non-negative number");
+  const agent = new Agent({ connect: { lookup: createSafeLookup(policy) } });
+
+  async function hop(url: URL, init: SafeRequestInit): Promise<Response> {
+    const signals = [init.signal, timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : null].filter(
+      (s): s is AbortSignal => s != null,
+    );
+    const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+    try {
+      return await undiciFetch(url, {
+        ...init,
+        redirect: "manual",
+        dispatcher: agent,
+        ...(signal ? { signal } : {}),
+      });
+    } catch (error) {
+      if (errorCode(error) === "NON_PUBLIC_ADDRESS") {
+        throw new SsrfError(
+          "NON_PUBLIC_ADDRESS",
+          `${url.hostname} resolves to a non-public address`,
+          redactUrl(url),
+        );
+      }
+      throw error;
+    }
+  }
+
+  async function fetchHop(input: string | URL, init: SafeRequestInit = {}): Promise<Response> {
+    return hop(validateUrl(input, policy), init);
+  }
+
+  async function fetch(input: string | URL, init: SafeRequestInit = {}): Promise<Response> {
+    const mode = init.redirect ?? "follow";
+    let url = validateUrl(input, policy);
+    let request: SafeRequestInit = { ...init };
+    const visited = new Set<string>([url.href]);
+
+    for (let redirects = 0; ; redirects++) {
+      const response = await hop(url, request);
+      const location = response.headers.get("location");
+      if (mode === "manual" || !REDIRECT_STATUSES.has(response.status) || location === null) return response;
+
+      // The redirect body is not needed; release the connection.
+      void response.body?.cancel().catch(() => {});
+      if (mode === "error") {
+        throw new SsrfError(
+          "INVALID_REDIRECT",
+          "The response redirected and redirect is set to error",
+          redactUrl(url),
+        );
+      }
+      if (redirects >= maxRedirects) {
+        throw new SsrfError("TOO_MANY_REDIRECTS", `More than ${maxRedirects} redirects`, redactUrl(url));
+      }
+
+      let next: URL;
+      try {
+        next = validateUrl(location, policy, url);
+      } catch (error) {
+        if (error instanceof SsrfError && error.code === "INVALID_URL") {
+          throw new SsrfError("INVALID_REDIRECT", "The redirect target could not be parsed", redactUrl(url));
+        }
+        throw error;
+      }
+      next.hash ||= url.hash;
+      const method = (request.method ?? "GET").toUpperCase();
+      const bodiless = method === "GET" || method === "HEAD";
+      if (bodiless && visited.has(next.href)) {
+        throw new SsrfError("REDIRECT_LOOP", "The redirect chain loops", redactUrl(next));
+      }
+      visited.add(next.href);
+
+      request = redirectedRequest(request, response.status, method, url.origin !== next.origin);
+      url = next;
+    }
+  }
+
+  return {
+    fetch,
+    fetchHop,
+    validateUrl: (input, base) => validateUrl(input, policy, base),
+    agent,
+    close: () => agent.close(),
+  };
+}
+
+/** The request to send after a redirect, following the fetch standard's rules. */
+function redirectedRequest(
+  request: SafeRequestInit,
+  status: number,
+  method: string,
+  crossOrigin: boolean,
+): SafeRequestInit {
+  const headers = new Headers(request.headers as ConstructorParameters<typeof Headers>[0]);
+  const next: SafeRequestInit = { ...request };
+
+  const becomesGet =
+    status === 303
+      ? method !== "GET" && method !== "HEAD"
+      : (status === 301 || status === 302) && method === "POST";
+  if (becomesGet) {
+    next.method = "GET";
+    delete next.body;
+    delete next.duplex;
+    for (const name of BODY_HEADERS) headers.delete(name);
+  }
+  if (crossOrigin) {
+    for (const name of CROSS_ORIGIN_SECRETS) headers.delete(name);
+  }
+  next.headers = [...headers];
+  return next;
+}
+
+let shared: SafeFetch | undefined;
+
+/**
+ * Fetch with the default policy: http and https only, ports 80 and 443, no
+ * credentials in the URL, public addresses only, at most 5 redirects.
+ * Uses one shared connection pool; use {@link createSafeFetch} for other settings.
+ */
+export function safeFetch(input: string | URL, init?: SafeRequestInit): Promise<Response> {
+  shared ??= createSafeFetch();
+  return shared.fetch(input, init);
+}
+
+/** The shared default instance behind {@link safeFetch}. */
+export function defaultSafeFetch(): SafeFetch {
+  shared ??= createSafeFetch();
+  return shared;
+}
