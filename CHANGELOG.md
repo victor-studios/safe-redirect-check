@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Changed
 
 - Installing from GitHub (`npm install github:victor-studios/safe-redirect-check`) now builds the package through a `prepare` script, so the install is no longer empty.
