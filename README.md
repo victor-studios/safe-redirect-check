@@ -35,12 +35,11 @@ try {
 }
 ```
 
-With the defaults, all of these are refused:
+With the defaults, all of these are refused (so are IPv4 addresses written in decimal, octal or hex shorthand):
 
 ```ts
 await safeFetch("http://169.254.169.254/latest/meta-data/"); // cloud metadata
 await safeFetch("http://localhost/admin");                   // resolves to loopback
-await safeFetch("http://2130706433/");                       // 127.0.0.1 written as a decimal
 await safeFetch("http://[::ffff:10.0.0.1]/");                // IPv4-mapped IPv6
 await safeFetch("https://example.com:8443/");                // port not 80 or 443
 await safeFetch("file:///etc/passwd");                       // not http(s)
@@ -180,7 +179,6 @@ The agent on its own checks addresses only. The URL policy (`protocols`, `allowe
 
 ## How the SSRF protection works
 
-1. **URL policy, before anything else.** Scheme, port, credentials and blocked hostnames are checked. If the host is an IP literal it is checked here, because the operating system never does a DNS lookup for a literal. The WHATWG URL parser has already normalised `2130706433`, `0x7f.1` and `0177.0.0.1` to dotted form by then.
 2. **DNS guard, at connection time.** The undici `Agent` is given a custom `lookup`. It resolves the name, refuses the connection unless *every* answer is public, and passes the checked answers to the socket. There is no second lookup, so DNS rebinding between "check" and "use" has nothing to exploit. The same guard refuses an IP-literal host, so an agent from `createSafeAgent` is safe on its own, without the URL policy in front of it.
 3. **Every redirect is a new request.** Redirects are followed by hand; each `Location` goes through steps 1 and 2 again.
 
