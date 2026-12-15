@@ -179,6 +179,7 @@ The agent on its own checks addresses only. The URL policy (`protocols`, `allowe
 
 ## How the SSRF protection works
 
+1. **URL policy, before anything else.** Scheme, port, credentials and blocked hostnames are checked. If the host is an IP literal it is checked here, because the operating system never does a DNS lookup for a literal. By then the WHATWG URL parser has already rewritten decimal, hex and octal IPv4 forms in dotted notation.
 2. **DNS guard, at connection time.** The undici `Agent` is given a custom `lookup`. It resolves the name, refuses the connection unless *every* answer is public, and passes the checked answers to the socket. There is no second lookup, so DNS rebinding between "check" and "use" has nothing to exploit. The same guard refuses an IP-literal host, so an agent from `createSafeAgent` is safe on its own, without the URL policy in front of it.
 3. **Every redirect is a new request.** Redirects are followed by hand; each `Location` goes through steps 1 and 2 again.
 
