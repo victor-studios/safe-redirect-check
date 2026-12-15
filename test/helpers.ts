@@ -91,6 +91,12 @@ export async function startServer(): Promise<TestServer> {
           res.writeHead(Number(url.searchParams.get("code") ?? 500), headers).end();
           return;
         }
+        case "/slow-body":
+          // Headers at once, the body 400 ms later.
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.write("a");
+          setTimeout(() => res.end("b"), 400);
+          return;
         case "/slow":
           // Never answers; the socket is destroyed when the server closes.
           return;
