@@ -1,6 +1,6 @@
 {
-  "name": "safe-redirect-check",
-  "version": "0.2.0",
+  "name": "@victor-studios/safe-redirect-check",
+  "version": "0.2.1",
   "description": "An SSRF-safe fetch that refuses private addresses at every redirect hop, and a redirect-chain auditor that labels each hop.",
   "license": "Apache-2.0",
   "author": "Victor Studios (https://github.com/victor-studios)",
@@ -50,7 +50,8 @@
     "node": ">=20.18.1"
   },
   "publishConfig": {
-    "provenance": true
+    "provenance": true,
+    "access": "public"
   },
   "scripts": {
     "lint": "biome check .",
