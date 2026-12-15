@@ -1,6 +1,7 @@
 # safe-redirect-check
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/safe-redirect-check/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/safe-redirect-check)
+[![npm](https://img.shields.io/npm/v/@victor-studios/safe-redirect-check)](https://www.npmjs.com/package/@victor-studios/safe-redirect-check)
 
 Two tools for servers that fetch URLs they did not write:
 
@@ -14,8 +15,6 @@ Built on [undici](https://github.com/nodejs/undici). Node 20.18.1 or newer. Type
 ```sh
 npm install @victor-studios/safe-redirect-check
 ```
-
-The package is not published to npm yet, so that command will not work today. Until it is, install it from GitHub with `npm install github:victor-studios/safe-redirect-check`; npm builds it during the install.
 
 ## Quick start: fetch a user-supplied URL
 
