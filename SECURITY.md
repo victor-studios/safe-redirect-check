@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest released version of `@victor-studios/safe-redirect-check` receives security fixes.
+Only the latest released version of `safe-redirect-check` receives security fixes.
 
 ## Reporting a vulnerability
 
@@ -14,4 +14,4 @@ Report it privately through GitHub: on this repository open **Security → Advis
 - a minimal reproduction (input, code, or a failing test),
 - the version you tested.
 
-We aim to acknowledge a report within 3 working days and to tell you within 10 working days whether we accept it and how we plan to fix it. We will credit you in the release notes unless you ask us not to.
+We aim to reply within 7 days. After that first reply we will tell you whether we accept the report and how we plan to fix it. We will credit you in the release notes unless you ask us not to.

@@ -1,5 +1,7 @@
 # safe-redirect-check
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/safe-redirect-check/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/safe-redirect-check)
+
 Two tools for servers that fetch URLs they did not write:
 
 1. **An SSRF-safe `fetch`** that refuses to reach private, loopback, link-local or otherwise non-public addresses, at the first request and at every redirect hop. The check runs on the DNS answers the socket actually connects to, so a hostname cannot resolve to something else between the check and the connection.
@@ -10,13 +12,15 @@ Built on [undici](https://github.com/nodejs/undici). Node 20.18.1 or newer. Type
 ## Install
 
 ```sh
-npm install @victor-studios/safe-redirect-check
+npm install safe-redirect-check
 ```
+
+The package is not published to npm yet, so that command will not work today. Until it is, install it from GitHub with `npm install github:victor-studios/safe-redirect-check`; npm builds it during the install.
 
 ## Quick start: fetch a user-supplied URL
 
 ```ts
-import { safeFetch, SsrfError } from "@victor-studios/safe-redirect-check/fetch";
+import { safeFetch, SsrfError } from "safe-redirect-check/fetch";
 
 try {
   const response = await safeFetch(userSuppliedUrl);
@@ -46,7 +50,7 @@ await safeFetch("https://public.example/r");                 // ...if it redirec
 ## Quick start: audit a redirect chain
 
 ```ts
-import { auditRedirects } from "@victor-studios/safe-redirect-check/audit";
+import { auditRedirects } from "safe-redirect-check/audit";
 
 const audit = await auditRedirects("https://go.network.example/click?id=123", {
   expectedDomains: ["shop.example"],
@@ -86,7 +90,7 @@ Each `Hop` has `url`, `host`, `status`, `location`, `affiliateHost`, `trackingPa
 ## A real example: nightly link check
 
 ```ts
-import { auditRedirects } from "@victor-studios/safe-redirect-check";
+import { auditRedirects } from "safe-redirect-check";
 
 const links = [
   { id: 1, url: "https://go.network.example/click?id=123", domains: ["shop.example"] },
@@ -104,7 +108,7 @@ for (const link of links) {
 
 ## API
 
-### `@victor-studios/safe-redirect-check/fetch`
+### `safe-redirect-check/fetch`
 
 | Export | What it does |
 | --- | --- |
@@ -134,7 +138,7 @@ Options for `createSafeFetch` (the policy part also applies to `createSafeAgent`
 
 When following redirects, `fetch` behaves like the fetch standard: a 303 (and a 301/302 after `POST`) becomes a `GET` without a body, and `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when the redirect goes to another origin.
 
-### `@victor-studios/safe-redirect-check/audit`
+### `safe-redirect-check/audit`
 
 `auditRedirects(url, options?) → Promise<RedirectAudit>`
 
@@ -159,7 +163,7 @@ When following redirects, `fetch` behaves like the fetch standard: a 303 (and a 
 
 ```ts
 import { request } from "undici";
-import { createSafeAgent } from "@victor-studios/safe-redirect-check/fetch";
+import { createSafeAgent } from "safe-redirect-check/fetch";
 
 const agent = createSafeAgent();
 const { statusCode, body } = await request(url, { dispatcher: agent });
@@ -215,4 +219,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately 
 
 [Apache-2.0](LICENSE) © Victor Studios
 
-Built by [Victor Studios](https://vstd.io).
+Built by [Victor Studios](https://github.com/victor-studios). Documentation: [victor-studios.github.io/open-source](https://victor-studios.github.io/open-source/packages/safe-redirect-check).
