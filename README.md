@@ -128,6 +128,7 @@ Options for `createSafeFetch` (the policy part also applies to `createSafeAgent`
 | `lookup` | `dns.lookup` | Custom resolver. Its answers are still checked. |
 | `maxRedirects` | `5` | Redirects followed by `fetch`. |
 | `timeoutMs` | `10000` | Per-hop time limit until response headers. `0` disables. |
+| `maxResponseBytes` | none | Largest body to accept, in bytes. A larger `Content-Length` is refused at once; otherwise reading past the limit errors the body stream. Both fail with `SsrfError` code `RESPONSE_TOO_LARGE`. Counted after content decoding. Applies to `fetch` and `fetchHop`. |
 
 `init` is undici's `RequestInit` without `dispatcher`. `redirect: "manual"` and `"error"` work as in the standard.
 
@@ -148,8 +149,28 @@ When following redirects, `fetch` behaves like the fetch standard: a 303 (and a 
 | `userAgent` | `safe-redirect-check/0.1 (+repo URL)` | Sent on every hop. |
 | `headers` | `{}` | Extra request headers. |
 | `fetchHop` | guarded transport | Replace the function that performs one request. |
+| `onHop` | none | `(hop, index) => void`, called once per hop in order, when its `status` and `location` are known (or after it failed, with `status: null`). For progress output. Gets a copy of the hop; anything it throws is ignored. |
 | `signal` | none | Aborting it makes the call reject. |
 | policy options | as above | `allowedPorts`, `allowAddresses`, `lookup`, ... |
+
+### Using the agent directly
+
+`createSafeAgent(policy?)` returns the undici `Agent` with the DNS guard. Pass it as `dispatcher`:
+
+```ts
+import { request } from "undici";
+import { createSafeAgent } from "@victor-studios/safe-redirect-check/fetch";
+
+const agent = createSafeAgent();
+const { statusCode, body } = await request(url, { dispatcher: agent });
+```
+
+What the tests in `test/fetch.test.ts` show:
+
+- **undici `fetch` and `request`** (the installed undici): supported. A private destination, by name or as an IP literal, fails with an error whose code (for `request`) or `cause.code` (for `fetch`) is `NON_PUBLIC_ADDRESS`, and nothing is sent to it.
+- **Node's global `fetch`**: on Node 20, 22 and 24 in CI the agent works as its `dispatcher` and refuses private destinations, including redirect hops (`cause.code` is `NON_PUBLIC_ADDRESS`). But the global `fetch` runs on the undici bundled with Node, not the one this package installs, so this depends on the two versions staying compatible, and TypeScript needs a cast (`as unknown as RequestInit`). Prefer `createSafeFetch` if you need it to keep working across Node upgrades.
+
+The agent on its own checks addresses only. The URL policy (`protocols`, `allowedPorts`, `allowCredentials`, `blockHosts`) and `maxRedirects` are applied by `createSafeFetch`, not by the agent, so with the agent alone a redirect can still go to another port or scheme as long as the address is public. Use `createSafeFetch` to get both.
 
 `DEFAULT_AFFILIATE_HOSTS` is a short generic list of well-known network redirect domains. It is a starting point, not a registry: pass your own list for the networks you work with.
 
@@ -163,7 +184,7 @@ What counts as public: for IPv4, everything outside the private, loopback, link-
 
 ## Limits you should know about
 
-- **It protects the connection, not the response.** There is no response size limit and no content-type check. Read bodies with your own cap.
+- **It protects the connection, not the response.** There is no content-type check. Set `maxResponseBytes` to cap the body size.
 - **A proxy changes everything.** If you route requests through an HTTP proxy, the guarded socket connects to the proxy and the proxy decides the destination. This library does not read `HTTP_PROXY`.
 - **HTTP(S) only.** It does not make other clients (database drivers, `git`, headless browsers) safe.
 - **"Public" is not "harmless".** A public address can still be your own internet-facing admin panel. Use `blockHosts` and `blockAddresses` for those.

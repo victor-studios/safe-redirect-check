@@ -1,4 +1,4 @@
-import { Agent, type RequestInit, type Response, fetch as undiciFetch } from "undici";
+import { Agent, type RequestInit, Response, fetch as undiciFetch } from "undici";
 import { errorCode, SsrfError } from "./errors.js";
 import { createSafeConnector } from "./lookup.js";
 import { type CompiledPolicy, compilePolicy, redactUrl, type SsrfPolicy, validateUrl } from "./policy.js";
@@ -14,6 +14,14 @@ export interface SafeFetchOptions extends SsrfPolicy {
   maxRedirects?: number;
   /** Time allowed for each hop to return response headers, in milliseconds. Default 10 000. 0 disables it. */
   timeoutMs?: number;
+  /**
+   * Largest response body to accept, in bytes, counted as the body is read
+   * (after any content decoding). A larger `Content-Length` is refused before
+   * the body is read; otherwise reading past the limit errors the body stream.
+   * Both fail with an {@link SsrfError} whose code is `RESPONSE_TOO_LARGE`.
+   * Default: no limit.
+   */
+  maxResponseBytes?: number;
 }
 
 /** `fetch` options. `redirect` works as in the standard; the dispatcher is always the guarded one. */
@@ -62,6 +70,12 @@ export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
   }
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0)
     throw new RangeError("timeoutMs must be a non-negative number");
+  const maxResponseBytes = options.maxResponseBytes;
+  if (maxResponseBytes !== undefined && (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 0)) {
+    throw new RangeError("maxResponseBytes must be a non-negative integer");
+  }
+  const limit = (response: Response): Response =>
+    maxResponseBytes === undefined ? response : limitBody(response, maxResponseBytes);
   const agent = new Agent({ connect: createSafeConnector(policy) });
 
   async function hop(url: URL, init: SafeRequestInit): Promise<Response> {
@@ -93,7 +107,7 @@ export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
   }
 
   async function fetchHop(input: string | URL, init: SafeRequestInit = {}): Promise<Response> {
-    return hop(validateUrl(input, policy), init);
+    return limit(await hop(validateUrl(input, policy), init));
   }
 
   async function fetch(input: string | URL, init: SafeRequestInit = {}): Promise<Response> {
@@ -105,7 +119,9 @@ export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
     for (let redirects = 0; ; redirects++) {
       const response = await hop(url, request);
       const location = response.headers.get("location");
-      if (mode === "manual" || !REDIRECT_STATUSES.has(response.status) || location === null) return response;
+      if (mode === "manual" || !REDIRECT_STATUSES.has(response.status) || location === null) {
+        return limit(response);
+      }
 
       // The redirect body is not needed; release the connection.
       void response.body?.cancel().catch(() => {});
@@ -149,6 +165,46 @@ export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
     agent,
     close: () => agent.close(),
   };
+}
+
+/**
+ * Enforce a body size limit on a response. A `Content-Length` over the limit is
+ * refused at once; otherwise the body is passed through a stream that errors
+ * as soon as more than `max` bytes have been read.
+ */
+function limitBody(response: Response, max: number): Response {
+  const tooLarge = () =>
+    new SsrfError(
+      "RESPONSE_TOO_LARGE",
+      `The response body is larger than maxResponseBytes (${max})`,
+      response.url ? redactUrl(new URL(response.url)) : null,
+    );
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > max) {
+    void response.body?.cancel().catch(() => {});
+    throw tooLarge();
+  }
+  if (response.body === null) return response;
+
+  let read = 0;
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      read += chunk.byteLength;
+      if (read > max) controller.error(tooLarge());
+      else controller.enqueue(chunk);
+    },
+  });
+  const limited = new Response(response.body.pipeThrough(counter), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+  // A constructed Response has an empty url and redirected=false; keep the real ones.
+  Object.defineProperties(limited, {
+    url: { value: response.url, enumerable: true },
+    redirected: { value: response.redirected, enumerable: true },
+  });
+  return limited;
 }
 
 /** The request to send after a redirect, following the fetch standard's rules. */

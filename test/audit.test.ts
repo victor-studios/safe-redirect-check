@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { auditRedirects, DEFAULT_USER_AGENT, type HopFetch } from "../src/index.js";
+import { auditRedirects, DEFAULT_USER_AGENT, type Hop, type HopFetch } from "../src/index.js";
 import { DNS_TABLE, fakeDns, startServer, type TestServer } from "./helpers.js";
 
 const merchant = "https://merchant.example";
@@ -325,6 +325,59 @@ describe("auditRedirects with an injected transport", () => {
   it("rejects bad options", async () => {
     await expect(auditRedirects(merchant, { maxRedirects: 1.5 })).rejects.toThrow(RangeError);
     await expect(auditRedirects(merchant, { timeoutMs: 0 })).rejects.toThrow(RangeError);
+  });
+});
+
+describe("onHop", () => {
+  it("sees every hop in order, after its status and location are known", async () => {
+    const fetchHop = mock()
+      .mockResolvedValueOnce(redirect("/next"))
+      .mockResolvedValueOnce(redirect(`${merchant}/sale`, 301))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const seen: [number | null, string | null, number][] = [];
+    const onHop = vi.fn((hop: Hop, index: number) => {
+      seen.push([hop.status, hop.location, index]);
+    });
+    const audit = await auditRedirects(network, { ...base, fetchHop, onHop });
+
+    expect(audit.result).toBe("ok");
+    expect(seen).toEqual([
+      [302, "/next", 0],
+      [301, `${merchant}/sale`, 1],
+      [200, null, 2],
+    ]);
+    expect(onHop.mock.calls.map(([hop]) => hop)).toEqual(audit.hops);
+  });
+
+  it("sees the failed hop, with status null, on a DNS error", async () => {
+    const fetchHop = mock()
+      .mockResolvedValueOnce(redirect(merchant))
+      .mockRejectedValueOnce(new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }));
+    const onHop = vi.fn<(hop: Hop, index: number) => void>();
+    const audit = await auditRedirects(network, { ...base, fetchHop, onHop });
+
+    expect(audit.result).toBe("dns_error");
+    expect(onHop).toHaveBeenCalledTimes(2);
+    expect(onHop.mock.calls[1]).toEqual([expect.objectContaining({ url: `${merchant}/`, status: null }), 1]);
+  });
+
+  it("ignores a callback that throws or edits the hop", async () => {
+    const respond = () =>
+      mock()
+        .mockResolvedValueOnce(redirect(`${merchant}/sale?utm_source=x`))
+        .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const expected = await auditRedirects(network, { ...base, fetchHop: respond() });
+    const audit = await auditRedirects(network, {
+      ...base,
+      fetchHop: respond(),
+      onHop: (hop) => {
+        hop.status = 999;
+        hop.trackingParams.push("changed");
+        throw new Error("progress display broke");
+      },
+    });
+    expect(audit).toEqual(expected);
+    expect(audit.result).toBe("ok");
   });
 });
 

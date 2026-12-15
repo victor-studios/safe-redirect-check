@@ -147,6 +147,13 @@ export interface AuditOptions extends SsrfPolicy {
    * literals) is still applied to every hop.
    */
   fetchHop?: HopFetch;
+  /**
+   * Called once per hop, in order, as soon as the hop's `status` and `location`
+   * are known, or after the request failed (then `status` is null). Useful for
+   * progress output on long chains. It receives a copy of the hop. An exception
+   * thrown here is ignored and does not change the audit result.
+   */
+  onHop?: (hop: Hop, index: number) => void;
   /** Aborts the whole audit. Unlike a per-hop timeout, this makes `auditRedirects` reject. */
   signal?: AbortSignal;
 }
@@ -314,7 +321,15 @@ async function run(
       trackingParams: trackingOn(current),
       downgrade,
     };
-    hops.push(hop);
+    const index = hops.push(hop) - 1;
+    const report = (): void => {
+      try {
+        // A copy, so that the callback cannot edit the hop in the result.
+        options.onHop?.({ ...hop, trackingParams: [...hop.trackingParams] }, index);
+      } catch {
+        // A progress callback must not change the audit.
+      }
+    };
 
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -329,6 +344,7 @@ async function run(
     } catch (error) {
       // A caller-level abort is not a property of the link; let the caller see it.
       options.signal?.throwIfAborted();
+      report();
       const { result, detail } = classifyFailure(error, timeout.aborted);
       return finish(result, detail, { status: null, finalUrl: hop.url });
     }
@@ -340,6 +356,7 @@ async function run(
     void response.body?.cancel().catch(() => {});
     const location = response.headers.get("location");
     hop.location = location;
+    report();
 
     if (REDIRECT_STATUSES.has(response.status) && location !== null) {
       if (redirects === maxRedirects)

@@ -91,6 +91,20 @@ export async function startServer(): Promise<TestServer> {
           res.writeHead(Number(url.searchParams.get("code") ?? 500), headers).end();
           return;
         }
+        case "/big": {
+          // `bytes` bytes of "x". With `chunked=1` there is no Content-Length and
+          // the body is sent in 1 KiB writes.
+          const bytes = Number(url.searchParams.get("bytes") ?? 0);
+          const body = Buffer.alloc(bytes, "x");
+          if (url.searchParams.get("chunked") === "1") {
+            res.writeHead(200, { "content-type": "text/plain" });
+            for (let i = 0; i < bytes; i += 1024) res.write(body.subarray(i, i + 1024));
+            res.end();
+          } else {
+            res.writeHead(200, { "content-type": "text/plain", "content-length": String(bytes) }).end(body);
+          }
+          return;
+        }
         case "/slow-body":
           // Headers at once, the body 400 ms later.
           res.writeHead(200, { "content-type": "text/plain" });
