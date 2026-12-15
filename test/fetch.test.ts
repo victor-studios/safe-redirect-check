@@ -1,4 +1,4 @@
-import { fetch as undiciFetch } from "undici";
+import { request, fetch as undiciFetch } from "undici";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createSafeAgent, createSafeFetch, type SafeFetch, SsrfError } from "../src/index.js";
 import { DNS_TABLE, fakeDns, startServer, type TestServer } from "./helpers.js";
@@ -322,6 +322,66 @@ describe("safe fetch: time limits", () => {
   });
 });
 
+describe("maxResponseBytes", () => {
+  let limited: SafeFetch;
+  beforeAll(() => {
+    limited = createSafeFetch({
+      lookup: dns,
+      allowAddresses: ["127.0.0.1/32"],
+      allowedPorts: "any",
+      timeoutMs: 2000,
+      maxResponseBytes: 4096,
+    });
+  });
+  afterAll(() => limited.close());
+
+  it.each([
+    ["with Content-Length", ""],
+    ["chunked", "&chunked=1"],
+  ])("reads a body under the limit (%s)", async (_label, extra) => {
+    const response = await limited.fetch(server.url("site.test", `/big?bytes=4096${extra}`));
+    expect(response.status).toBe(200);
+    expect(response.url).toBe(server.url("site.test", `/big?bytes=4096${extra}`));
+    expect(response.headers.get("content-type")).toBe("text/plain");
+    expect(await response.text()).toBe("x".repeat(4096));
+  });
+
+  it("keeps the final URL after redirects", async () => {
+    const to = encodeURIComponent("/big?bytes=10");
+    const response = await limited.fetch(server.url("site.test", `/redirect?to=${to}`));
+    expect(response.url).toBe(server.url("site.test", "/big?bytes=10"));
+    expect(await response.text()).toBe("x".repeat(10));
+  });
+
+  it("refuses a Content-Length over the limit before reading the body", async () => {
+    const error = await refusal(limited.fetch(server.url("site.test", "/big?bytes=4097")));
+    expect(error.code).toBe("RESPONSE_TOO_LARGE");
+    expect(error.url).toBe(server.url("site.test", "/big?bytes=4097"));
+  });
+
+  it("applies to fetchHop too", async () => {
+    const error = await refusal(limited.fetchHop(server.url("site.test", "/big?bytes=5000")));
+    expect(error.code).toBe("RESPONSE_TOO_LARGE");
+  });
+
+  it("errors the body stream of a chunked response once it passes the limit", async () => {
+    const response = await limited.fetch(server.url("site.test", "/big?bytes=20000&chunked=1"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-length")).toBeNull();
+    const error = await refusal(response.text());
+    expect(error.code).toBe("RESPONSE_TOO_LARGE");
+  });
+
+  it("has no limit by default", async () => {
+    const response = await open.fetch(server.url("site.test", "/big?bytes=100000&chunked=1"));
+    expect((await response.text()).length).toBe(100_000);
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])("rejects maxResponseBytes %s", (value) => {
+    expect(() => createSafeFetch({ maxResponseBytes: value })).toThrow(RangeError);
+  });
+});
+
 describe("createSafeAgent", () => {
   it("guards a plain undici fetch", async () => {
     const agent = createSafeAgent({ lookup: dns });
@@ -360,6 +420,60 @@ describe("createSafeAgent", () => {
       const response = await undiciFetch(server.url("127.0.0.1", "/ok"), { dispatcher: agent });
       expect(response.status).toBe(200);
       await response.text();
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it("guards undici.request", async () => {
+    const agent = createSafeAgent({ lookup: dns, allowAddresses: ["127.0.0.1/32"] });
+    try {
+      await expect(request(server.url("internal.test", "/ok"), { dispatcher: agent })).rejects.toMatchObject({
+        code: "NON_PUBLIC_ADDRESS",
+      });
+      await expect(request(`http://10.0.0.5:${server.port}/ok`, { dispatcher: agent })).rejects.toMatchObject(
+        {
+          code: "NON_PUBLIC_ADDRESS",
+        },
+      );
+      expect(server.seen).toHaveLength(0);
+
+      const allowed = await request(server.url("site.test", "/ok"), { dispatcher: agent });
+      expect(allowed.statusCode).toBe(200);
+      expect(await allowed.body.text()).toBe(`ok:site.test:${server.port}`);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  // Node's global fetch runs on the undici bundled with Node, not the installed
+  // one. These tests record that the installed Agent still works as its
+  // dispatcher on the Node versions in CI (20, 22, 24).
+  it("guards Node's global fetch, including redirect hops", async () => {
+    const agent = createSafeAgent({ lookup: dns, allowAddresses: ["127.0.0.1/32"] });
+    try {
+      // @types/node types `dispatcher` with the bundled undici's types, which do
+      // not match the installed undici's Agent, so TypeScript needs a cast.
+      const init = { dispatcher: agent } as unknown as RequestInit;
+      await expect(globalThis.fetch(server.url("internal.test", "/ok"), init)).rejects.toMatchObject({
+        cause: { code: "NON_PUBLIC_ADDRESS" },
+      });
+      await expect(globalThis.fetch(`http://10.0.0.5:${server.port}/ok`, init)).rejects.toMatchObject({
+        cause: { code: "NON_PUBLIC_ADDRESS" },
+      });
+      expect(server.seen).toHaveLength(0);
+
+      const to = encodeURIComponent(server.url("internal.test", "/ok"));
+      await expect(
+        globalThis.fetch(server.url("site.test", `/redirect?to=${to}`), init),
+      ).rejects.toMatchObject({
+        cause: { code: "NON_PUBLIC_ADDRESS" },
+      });
+      expect(server.seen.map((r) => r.url)).toEqual([`/redirect?to=${to}`]);
+
+      const allowed = await globalThis.fetch(server.url("site.test", "/ok"), init);
+      expect(allowed.status).toBe(200);
+      expect(await allowed.text()).toBe(`ok:site.test:${server.port}`);
     } finally {
       await agent.close();
     }

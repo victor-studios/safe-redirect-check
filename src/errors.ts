@@ -8,9 +8,10 @@ export type SsrfErrorCode =
   | "NON_PUBLIC_ADDRESS"
   | "TOO_MANY_REDIRECTS"
   | "REDIRECT_LOOP"
-  | "INVALID_REDIRECT";
+  | "INVALID_REDIRECT"
+  | "RESPONSE_TOO_LARGE";
 
-/** Thrown when the URL policy or the DNS guard refuses a request. */
+/** Thrown when the URL policy or the DNS guard refuses a request, or a response is over `maxResponseBytes`. */
 export class SsrfError extends Error {
   override readonly name = "SsrfError";
   readonly code: SsrfErrorCode;

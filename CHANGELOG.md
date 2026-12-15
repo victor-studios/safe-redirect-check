@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `maxResponseBytes` option for `createSafeFetch`. Bodies over the limit fail with the new `SsrfError` code `RESPONSE_TOO_LARGE`.
+- `onHop` option for `auditRedirects`, called once per hop for progress reporting.
+- Tests and a README section for using `createSafeAgent` with `undici.request` and with Node's global `fetch`.
+
 ### Fixed
 
 - `createSafeAgent` (and the agent inside `createSafeFetch`) now refuses IP-literal hosts such as `http://127.0.0.1/`. Before, only names were checked at connection time, so an agent used on its own with undici's `fetch` could reach private literals.
