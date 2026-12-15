@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Installing from GitHub (`npm install github:victor-studios/safe-redirect-check`) now builds the package through a `prepare` script, so the install is no longer empty.
+- The npm package name is now `safe-redirect-check` instead of `@victor-studios/safe-redirect-check`. Nothing has been published under either name yet.
+- Release workflow that publishes to npm with trusted publishing (OIDC) and provenance. See RELEASING.md.
+
 ### Added
 
 - `maxResponseBytes` option for `createSafeFetch`. Bodies over the limit fail with the new `SsrfError` code `RESPONSE_TOO_LARGE`.

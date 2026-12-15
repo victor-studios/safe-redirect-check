@@ -1,9 +1,9 @@
 {
-  "name": "@victor-studios/safe-redirect-check",
+  "name": "safe-redirect-check",
   "version": "0.1.0",
   "description": "An SSRF-safe fetch that refuses private addresses at every redirect hop, and a redirect-chain auditor that labels each hop.",
   "license": "Apache-2.0",
-  "author": "Victor Studios (https://vstd.io)",
+  "author": "Victor Studios (https://github.com/victor-studios)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/victor-studios/safe-redirect-check.git"
@@ -11,7 +11,7 @@
   "bugs": {
     "url": "https://github.com/victor-studios/safe-redirect-check/issues"
   },
-  "homepage": "https://github.com/victor-studios/safe-redirect-check#readme",
+  "homepage": "https://victor-studios.github.io/open-source/packages/safe-redirect-check",
   "keywords": [
     "ssrf",
     "fetch",
@@ -49,13 +49,16 @@
   "engines": {
     "node": ">=20.18.1"
   },
+  "publishConfig": {
+    "provenance": true
+  },
   "scripts": {
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "dependencies": {
     "undici": "^7.0.0"
