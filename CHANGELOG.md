@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-16
+
+### Changed
+
+- README: the decimal-IPv4 example is described in words instead of shown as a URL. npm's publish checks refused the README with that URL in it, so 0.2.1 was never published; this is the first version on npm.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed
