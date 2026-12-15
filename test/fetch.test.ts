@@ -299,6 +299,21 @@ describe("safe fetch: time limits", () => {
     }
   });
 
+  it("applies the time limit to response headers only, not to reading the body", async () => {
+    const quick = createSafeFetch({
+      lookup: dns,
+      allowAddresses: ["127.0.0.1"],
+      allowedPorts: "any",
+      timeoutMs: 150,
+    });
+    try {
+      const response = await quick.fetch(server.url("site.test", "/slow-body"));
+      expect(await response.text()).toBe("ab");
+    } finally {
+      await quick.close();
+    }
+  });
+
   it("stops when the caller aborts", async () => {
     const controller = new AbortController();
     const pending = open.fetch(server.url("site.test", "/slow"), { signal: controller.signal });
@@ -317,6 +332,34 @@ describe("createSafeAgent", () => {
         cause: { code: "NON_PUBLIC_ADDRESS" },
       });
       expect(server.seen).toHaveLength(0);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it.each(["http://127.0.0.1", "http://[::1]", "http://169.254.169.254", "http://10.0.0.5"])(
+    "refuses the IP literal %s, which never reaches the DNS lookup",
+    async (origin) => {
+      const agent = createSafeAgent({ lookup: dns, allowedPorts: "any" });
+      try {
+        await expect(undiciFetch(`${origin}:${server.port}/ok`, { dispatcher: agent })).rejects.toMatchObject(
+          {
+            cause: { code: "NON_PUBLIC_ADDRESS" },
+          },
+        );
+        expect(server.seen).toHaveLength(0);
+      } finally {
+        await agent.close();
+      }
+    },
+  );
+
+  it("still connects to an IP literal that the policy allows", async () => {
+    const agent = createSafeAgent({ allowAddresses: ["127.0.0.1"] });
+    try {
+      const response = await undiciFetch(server.url("127.0.0.1", "/ok"), { dispatcher: agent });
+      expect(response.status).toBe(200);
+      await response.text();
     } finally {
       await agent.close();
     }

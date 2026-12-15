@@ -1,6 +1,6 @@
 import { Agent, type RequestInit, type Response, fetch as undiciFetch } from "undici";
 import { errorCode, SsrfError } from "./errors.js";
-import { createSafeLookup } from "./lookup.js";
+import { createSafeConnector } from "./lookup.js";
 import { type CompiledPolicy, compilePolicy, redactUrl, type SsrfPolicy, validateUrl } from "./policy.js";
 
 export { addressList, isPublicAddress } from "./address.js";
@@ -49,7 +49,7 @@ const BODY_HEADERS = [
 
 /** An undici Agent whose every connection is resolved and checked by the DNS guard. */
 export function createSafeAgent(policy: SsrfPolicy = {}): Agent {
-  return new Agent({ connect: { lookup: createSafeLookup(compilePolicy(policy)) } });
+  return new Agent({ connect: createSafeConnector(compilePolicy(policy)) });
 }
 
 /** Build a fetch with its own policy and connection pool. */
@@ -62,20 +62,22 @@ export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
   }
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0)
     throw new RangeError("timeoutMs must be a non-negative number");
-  const agent = new Agent({ connect: { lookup: createSafeLookup(policy) } });
+  const agent = new Agent({ connect: createSafeConnector(policy) });
 
   async function hop(url: URL, init: SafeRequestInit): Promise<Response> {
-    const signals = [init.signal, timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : null].filter(
-      (s): s is AbortSignal => s != null,
-    );
-    const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+    // The time limit covers the wait for response headers. It is cleared once
+    // they arrive, so it does not cut off a body that is still being read.
+    const timeout = new AbortController();
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(
+            () => timeout.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")),
+            timeoutMs,
+          )
+        : undefined;
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal;
     try {
-      return await undiciFetch(url, {
-        ...init,
-        redirect: "manual",
-        dispatcher: agent,
-        ...(signal ? { signal } : {}),
-      });
+      return await undiciFetch(url, { ...init, redirect: "manual", dispatcher: agent, signal });
     } catch (error) {
       if (errorCode(error) === "NON_PUBLIC_ADDRESS") {
         throw new SsrfError(
@@ -85,6 +87,8 @@ export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
         );
       }
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

@@ -249,7 +249,7 @@ async function run(
   timeoutMs: number,
 ): Promise<RedirectAudit> {
   const affiliateHosts = normalizeList(options.affiliateHosts ?? DEFAULT_AFFILIATE_HOSTS);
-  const expected = options.expectedDomains ? normalizeList(options.expectedDomains) : null;
+  const expected = options.expectedDomains?.length ? normalizeList(options.expectedDomains) : null;
   const tracking = options.trackingParams ?? DEFAULT_TRACKING_PARAM_PATTERN;
   const trackingNames = tracking instanceof RegExp ? null : new Set(tracking.map((n) => n.toLowerCase()));
   const isTracking = (name: string): boolean => {
