@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+### Changed
+
+- The npm package name is now `@victor-studios/safe-redirect-check`. npm refused the unscoped name `safe-redirect-check`, so 0.2.0 was never published; this is the first version on npm.
+
 ## [0.2.0] - 2026-12-16
 
 ### Changed

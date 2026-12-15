@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest released version of `safe-redirect-check` receives security fixes.
+Only the latest released version of `@victor-studios/safe-redirect-check` receives security fixes.
 
 ## Reporting a vulnerability
 
