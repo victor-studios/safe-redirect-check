@@ -279,6 +279,16 @@ describe("auditRedirects with an injected transport", () => {
     });
   });
 
+  it("treats an empty expectedDomains list as no expectation", async () => {
+    const fetchHop = mock().mockResolvedValue(new Response(null, { status: 200 }));
+    expect(
+      await auditRedirects("https://anything.example/", { expectedDomains: [], fetchHop }),
+    ).toMatchObject({
+      result: "ok",
+      landing: { onExpectedDomain: null },
+    });
+  });
+
   it("flags an https to http downgrade", async () => {
     const fetchHop = mock()
       .mockResolvedValueOnce(redirect("http://merchant.example/sale"))

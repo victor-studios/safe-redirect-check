@@ -1,5 +1,6 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
-import type { LookupFunction } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
+import { buildConnector } from "undici";
 import { isPublicAddress } from "./address.js";
 import type { CompiledPolicy } from "./policy.js";
 
@@ -35,5 +36,29 @@ export function createSafeLookup(policy: CompiledPolicy): LookupFunction {
       if (!first) return fail(callback, `No addresses for ${hostname}`, "ENODATA", hostname);
       return callback(null, first.address, first.family);
     });
+  };
+}
+
+/**
+ * The connector for the guarded undici `Agent`. Hostnames go through
+ * {@link createSafeLookup}. IP literals never reach a lookup (the socket
+ * connects straight to them), so they are checked here; this is what keeps
+ * `createSafeAgent` safe when it is used on its own, without `validateUrl`.
+ */
+export function createSafeConnector(policy: CompiledPolicy): buildConnector.connector {
+  const connect = buildConnector({ lookup: createSafeLookup(policy) });
+  return (options, callback) => {
+    const host = options.hostname.startsWith("[") ? options.hostname.slice(1, -1) : options.hostname;
+    if (isIP(host) !== 0 && !isPublicAddress(host, policy.rules)) {
+      callback(
+        Object.assign(new Error(`${host} is not a public address`), {
+          code: "NON_PUBLIC_ADDRESS",
+          hostname: host,
+        }),
+        null,
+      );
+      return;
+    }
+    connect(options, callback);
   };
 }

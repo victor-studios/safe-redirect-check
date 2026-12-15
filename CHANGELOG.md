@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `createSafeAgent` (and the agent inside `createSafeFetch`) now refuses IP-literal hosts such as `http://127.0.0.1/`. Before, only names were checked at connection time, so an agent used on its own with undici's `fetch` could reach private literals.
+- `timeoutMs` now ends when response headers arrive, as documented. Before, the timer kept running and could abort a body that was still being read.
+- `auditRedirects`: an empty `expectedDomains` list now means "no expectation" instead of marking every chain `off_target`.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
