@@ -3,7 +3,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/safe-redirect-check/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/safe-redirect-check)
 [![npm](https://img.shields.io/npm/v/@victor-studios/safe-redirect-check)](https://www.npmjs.com/package/@victor-studios/safe-redirect-check)
 
-Two tools for servers that fetch URLs they did not write:
+Two tools for code that fetches URLs it did not write: AI agents and MCP servers with a fetch tool, link previews, webhook senders and crawlers.
 
 1. **An SSRF-safe `fetch`** that refuses to reach private, loopback, link-local or otherwise non-public addresses, at the first request and at every redirect hop. The check runs on the DNS answers the socket actually connects to, so a hostname cannot resolve to something else between the check and the connection.
 2. **A redirect-chain auditor** that follows a link hop by hop and tells you what happened: where it ended, how many redirects, which hops were affiliate networks, which carried tracking parameters, and whether it failed by timeout, DNS, SSRF block, rate limit or HTTP error.
@@ -175,6 +175,27 @@ What the tests in `test/fetch.test.ts` show:
 The agent on its own checks addresses only. The URL policy (`protocols`, `allowedPorts`, `allowCredentials`, `blockHosts`) and `maxRedirects` are applied by `createSafeFetch`, not by the agent, so with the agent alone a redirect can still go to another port or scheme as long as the address is public. Use `createSafeFetch` to get both.
 
 `DEFAULT_AFFILIATE_HOSTS` is a short generic list of well-known network redirect domains. It is a starting point, not a registry: pass your own list for the networks you work with.
+
+## In an AI agent or MCP server
+
+A fetch tool takes its URL from the model, and the model takes it from whatever text it read. Treat that URL like any other untrusted input: give the tool a `createSafeFetch` instance, so the model cannot reach your cloud metadata endpoint, localhost or the internal network, directly or through a redirect.
+
+```ts
+import { createSafeFetch, SsrfError } from "@victor-studios/safe-redirect-check/fetch";
+
+const { fetch } = createSafeFetch({ maxRedirects: 5, timeoutMs: 10_000, maxResponseBytes: 2_000_000 });
+
+// The handler of a "fetch_url" tool. Refusals go back to the model as a plain result.
+export async function fetchUrl({ url }: { url: string }) {
+  try {
+    const response = await fetch(url);
+    return { status: response.status, text: await response.text() };
+  } catch (error) {
+    if (error instanceof SsrfError) return { error: `Refused: ${error.code}` };
+    throw error;
+  }
+}
+```
 
 ## How the SSRF protection works
 
