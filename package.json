@@ -3,7 +3,10 @@
   "version": "0.2.2",
   "description": "An SSRF-safe fetch that refuses private addresses at every redirect hop, and a redirect-chain auditor that labels each hop.",
   "license": "Apache-2.0",
-  "author": "Victor Studios (https://github.com/victor-studios)",
+  "author": {
+    "name": "Salman Ali (Victor)",
+    "url": "https://vstd.si/salman-ali"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/victor-studios/safe-redirect-check.git"
