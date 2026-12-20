@@ -1,7 +1,9 @@
 # safe-redirect-check
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/safe-redirect-check/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/safe-redirect-check)
+[![CI](https://github.com/victor-studios/safe-redirect-check/actions/workflows/ci.yml/badge.svg)](https://github.com/victor-studios/safe-redirect-check/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@victor-studios/safe-redirect-check)](https://www.npmjs.com/package/@victor-studios/safe-redirect-check)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/victor-studios/safe-redirect-check/badge)](https://scorecard.dev/viewer/?uri=github.com/victor-studios/safe-redirect-check)
 
 Two tools for code that fetches URLs it did not write: AI agents and MCP servers with a fetch tool, link previews, webhook senders and crawlers.
 
@@ -229,6 +231,10 @@ Link checking:
 - **[linkinator](https://github.com/JustinBeckwith/linkinator)** and **[broken-link-checker](https://github.com/stevenvachon/broken-link-checker)** crawl pages and sites to find broken links, and **[lychee](https://github.com/lycheeverse/lychee)** does the same very fast in Rust, with flags to exclude private addresses. If you want to scan a website or a docs folder, use one of them; this package does not crawl or parse HTML.
 
 `auditRedirects` is for a different job: you already have a list of outbound URLs (often user- or partner-supplied), and for each one you want the redirect chain itself as data, classified, and fetched without the checker being usable as an SSRF probe.
+
+## Related
+
+[safe-fetch-mcp](https://github.com/victor-studios/safe-fetch-mcp) (an MCP fetch server built on this package); [affiliate-stand-down](https://github.com/victor-studios/affiliate-stand-down) (detect affiliate referrals in a browser extension).
 
 ## Contributing
 
