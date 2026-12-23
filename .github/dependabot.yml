@@ -8,6 +8,10 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # undici 8 needs Node 22.19 or newer, and its agents do not work with the built-in fetch of the Node versions we support.
+      - dependency-name: "undici"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
