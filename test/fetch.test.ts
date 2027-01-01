@@ -387,6 +387,7 @@ describe("maxResponseBytes", () => {
     const url = server.url("site.test", "/status?code=999");
     const response = await limited.fetch(url);
     expect(response).toMatchObject({ status: 999, ok: false, url });
+    expect(response.clone().clone()).toMatchObject({ status: 999, ok: false, url });
     expect(await response.text()).toBe("");
   });
 

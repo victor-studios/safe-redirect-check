@@ -205,18 +205,22 @@ function limitBody(response: Response, max: number): Response {
     statusText: response.statusText,
     headers: response.headers,
   });
-  // A constructed Response has an empty url and redirected=false; keep the real ones.
-  Object.defineProperties(limited, {
-    url: { value: response.url, enumerable: true },
-    redirected: { value: response.redirected, enumerable: true },
+  return describeAs(limited, response);
+}
+
+/**
+ * Give a constructed response, and every clone of it, the details of the real one:
+ * a constructed Response has an empty url, redirected=false and a status from 200 to 599.
+ */
+function describeAs(copy: Response, { url, redirected, status, ok }: Response): Response {
+  const clone = copy.clone.bind(copy);
+  return Object.defineProperties(copy, {
+    url: { value: url, enumerable: true },
+    redirected: { value: redirected, enumerable: true },
+    status: { value: status, enumerable: true },
+    ok: { value: ok, enumerable: true },
+    clone: { value: () => describeAs(clone(), copy) },
   });
-  if (!standard) {
-    Object.defineProperties(limited, {
-      status: { value: response.status, enumerable: true },
-      ok: { value: false, enumerable: true },
-    });
-  }
-  return limited;
 }
 
 /** The request to send after a redirect, following the fetch standard's rules. */
