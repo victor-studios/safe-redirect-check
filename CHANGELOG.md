@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `auditRedirects`: a `timeoutMs` above 10 000 with the default policy was cut to 10 seconds. The whole time is now allowed.
+- `maxResponseBytes`: a `HEAD` response was refused when its `Content-Length` was over the limit, although it has no body.
+- `maxResponseBytes`: a response with a status outside 200-599, such as 999, made `fetch` throw a `RangeError`. It is now returned with its status.
+
 ## [0.2.2] - 2026-12-16
 
 ### Changed
