@@ -1,5 +1,5 @@
 import { errorCode, SsrfError } from "./errors.js";
-import { createSafeFetch, defaultSafeFetch, type SafeFetch } from "./fetch.js";
+import { createSafeFetch, DEFAULT_TIMEOUT_MS, defaultSafeFetch, type SafeFetch } from "./fetch.js";
 import { type CompiledPolicy, compilePolicy, redactUrl, type SsrfPolicy, validateUrl } from "./policy.js";
 
 export type { SsrfPolicy } from "./policy.js";
@@ -236,7 +236,9 @@ export async function auditRedirects(url: string, options: AuditOptions = {}): P
     options.lookup === undefined;
   // With custom policy options and no transport of your own, the audit gets a
   // private guarded transport that enforces the same policy, closed when it ends.
-  const own = !options.fetchHop && !usesDefaultPolicy ? createSafeFetch(options) : null;
+  // So does one that allows more time per hop than the shared transport does.
+  const sharedFits = usesDefaultPolicy && timeoutMs <= DEFAULT_TIMEOUT_MS;
+  const own = !options.fetchHop && !sharedFits ? createSafeFetch(options) : null;
   const transport = own ?? (options.fetchHop ? null : defaultSafeFetch());
   const fetchHop: HopFetch =
     options.fetchHop ?? ((hopUrl, init) => (transport as SafeFetch).fetchHop(hopUrl, init));

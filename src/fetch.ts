@@ -43,6 +43,9 @@ export interface SafeFetch {
   close(): Promise<void>;
 }
 
+/** Default for {@link SafeFetchOptions.timeoutMs}, and the limit of the shared default instance. */
+export const DEFAULT_TIMEOUT_MS = 10_000;
+
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 /** Headers that must not follow a redirect to another origin. */
 const CROSS_ORIGIN_SECRETS = ["authorization", "cookie", "proxy-authorization"];
@@ -64,7 +67,7 @@ export function createSafeAgent(policy: SsrfPolicy = {}): Agent {
 export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
   const policy: CompiledPolicy = compilePolicy(options);
   const maxRedirects = options.maxRedirects ?? 5;
-  const timeoutMs = options.timeoutMs ?? 10_000;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isInteger(maxRedirects) || maxRedirects < 0) {
     throw new RangeError("maxRedirects must be a non-negative integer");
   }
@@ -173,6 +176,8 @@ export function createSafeFetch(options: SafeFetchOptions = {}): SafeFetch {
  * as soon as more than `max` bytes have been read.
  */
 function limitBody(response: Response, max: number): Response {
+  // A HEAD response states the size of a body that is never sent.
+  if (response.body === null) return response;
   const tooLarge = () =>
     new SsrfError(
       "RESPONSE_TOO_LARGE",
@@ -181,10 +186,9 @@ function limitBody(response: Response, max: number): Response {
     );
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > max) {
-    void response.body?.cancel().catch(() => {});
+    void response.body.cancel().catch(() => {});
     throw tooLarge();
   }
-  if (response.body === null) return response;
 
   let read = 0;
   const counter = new TransformStream<Uint8Array, Uint8Array>({
@@ -194,17 +198,29 @@ function limitBody(response: Response, max: number): Response {
       else controller.enqueue(chunk);
     },
   });
+  // Servers can answer with a status such as 999, which the Response constructor refuses.
+  const standard = response.status >= 200 && response.status <= 599;
   const limited = new Response(response.body.pipeThrough(counter), {
-    status: response.status,
+    status: standard ? response.status : 200,
     statusText: response.statusText,
     headers: response.headers,
   });
-  // A constructed Response has an empty url and redirected=false; keep the real ones.
-  Object.defineProperties(limited, {
-    url: { value: response.url, enumerable: true },
-    redirected: { value: response.redirected, enumerable: true },
+  return describeAs(limited, response);
+}
+
+/**
+ * Give a constructed response, and every clone of it, the details of the real one:
+ * a constructed Response has an empty url, redirected=false and a status from 200 to 599.
+ */
+function describeAs(copy: Response, { url, redirected, status, ok }: Response): Response {
+  const clone = copy.clone.bind(copy);
+  return Object.defineProperties(copy, {
+    url: { value: url, enumerable: true },
+    redirected: { value: redirected, enumerable: true },
+    status: { value: status, enumerable: true },
+    ok: { value: ok, enumerable: true },
+    clone: { value: () => describeAs(clone(), copy) },
   });
-  return limited;
 }
 
 /** The request to send after a redirect, following the fetch standard's rules. */

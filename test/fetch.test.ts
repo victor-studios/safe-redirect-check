@@ -377,6 +377,20 @@ describe("maxResponseBytes", () => {
     expect((await response.text()).length).toBe(100_000);
   });
 
+  it("accepts a HEAD response whose Content-Length is over the limit, as it has no body", async () => {
+    const response = await limited.fetch(server.url("site.test", "/big?bytes=100000"), { method: "HEAD" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-length")).toBe("100000");
+  });
+
+  it("returns a status outside 200-599 instead of throwing", async () => {
+    const url = server.url("site.test", "/status?code=999");
+    const response = await limited.fetch(url);
+    expect(response).toMatchObject({ status: 999, ok: false, url });
+    expect(response.clone().clone()).toMatchObject({ status: 999, ok: false, url });
+    expect(await response.text()).toBe("");
+  });
+
   it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])("rejects maxResponseBytes %s", (value) => {
     expect(() => createSafeFetch({ maxResponseBytes: value })).toThrow(RangeError);
   });
